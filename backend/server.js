@@ -10,6 +10,7 @@ import {
     clerkClient,
     getAuth
 } from "@clerk/express";
+import resumeRoutes from './src/routes/resumeRoutes.js'
 
 dotenv.config();
 
@@ -23,6 +24,7 @@ app.use(cors());
 app.use(helmet());
 app.use(morgan("dev"));
 app.use(express.json());
+app.use('/api/resume', resumeRoutes)
 
 // Home Route
 app.get("/", (req, res) => {
