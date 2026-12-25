@@ -2,12 +2,14 @@
 import pool from '../config/db.js'
 import { getAuth } from '@clerk/express'
 import fs from 'fs/promises'
+import { parseResumeWithAI } from '../services/aiService.js'
 
+
+// 1. Upload Resume and Parse with AI
 export const uploadResume = async (req, res) => {
     let filePath = req.file?.path
 
     try {
-        // 1. Get authenticated Clerk user
         const { userId, isAuthenticated } = getAuth(req)
 
         if (!isAuthenticated || !userId) {
@@ -17,7 +19,6 @@ export const uploadResume = async (req, res) => {
             })
         }
 
-        // 2. Check uploaded file
         if (!req.file) {
             return res.status(400).json({
                 success: false,
@@ -25,16 +26,13 @@ export const uploadResume = async (req, res) => {
             })
         }
 
-        // 3. Find user in PostgreSQL
+        // Find user
         const userResult = await pool.query(
             'SELECT id FROM users WHERE clerk_user_id = $1',
             [userId]
         )
 
         if (userResult.rows.length === 0) {
-            await fs.unlink(filePath)
-            filePath = null
-
             return res.status(404).json({
                 success: false,
                 message: 'User not found in database.'
@@ -43,7 +41,7 @@ export const uploadResume = async (req, res) => {
 
         const dbUserId = userResult.rows[0].id
 
-        // 4. Save resume details in PostgreSQL
+        // Save original resume details
         const result = await pool.query(
             `INSERT INTO resumes
                 (user_id, original_filename, file_path, file_size, mime_type)
@@ -58,28 +56,69 @@ export const uploadResume = async (req, res) => {
             ]
         )
 
-        // 5. Send success response
-        res.status(201).json({
-            success: true,
-            message: 'Resume uploaded successfully!',
-            resume: result.rows[0]
-        })
+        const resumeId = result.rows[0].id
+
+        // Parse resume using Python AI service
+        try {
+            const parsedResume = await parseResumeWithAI(filePath)
+
+            // Save parsed JSON in PostgreSQL
+            const updateResult = await pool.query(
+                `UPDATE resumes
+                 SET parsed_data = $1,
+                     parsing_status = 'completed',
+                     parsed_at = CURRENT_TIMESTAMP,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $2
+                 RETURNING *`,
+                [
+                    JSON.stringify(parsedResume),
+                    resumeId
+                ]
+            )
+
+            return res.status(201).json({
+                success: true,
+                message: 'Resume uploaded and parsed successfully!',
+                resume: updateResult.rows[0]
+            })
+
+        } catch (aiError) {
+            console.error('Resume Parsing Error:', aiError.message)
+
+            // Keep uploaded PDF even if parsing fails
+            await pool.query(
+                `UPDATE resumes
+                 SET parsing_status = 'failed',
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $1`,
+                [resumeId]
+            ).catch(console.error)
+
+            return res.status(201).json({
+                success: true,
+                message: 'Resume uploaded, but AI parsing failed.',
+                parsing_status: 'failed',
+                resume_id: resumeId
+            })
+        }
 
     } catch (error) {
         console.error('Resume Upload Error:', error.message)
 
-        // Remove uploaded file if database operation fails
         if (filePath) {
             await fs.unlink(filePath).catch(() => {})
         }
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: 'Resume upload failed.'
         })
     }
 }
 
+
+// 2. Get My Resumes
 export const getMyResumes = async (req, res) => {
     try {
         const { userId, isAuthenticated } = getAuth(req)
@@ -111,6 +150,9 @@ export const getMyResumes = async (req, res) => {
                 original_filename,
                 file_size,
                 mime_type,
+                parsed_data,
+                parsing_status,
+                parsed_at,
                 created_at
              FROM resumes
              WHERE user_id = $1
@@ -118,7 +160,7 @@ export const getMyResumes = async (req, res) => {
             [dbUserId]
         )
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             count: result.rows.length,
             resumes: result.rows
@@ -127,12 +169,15 @@ export const getMyResumes = async (req, res) => {
     } catch (error) {
         console.error('Get Resumes Error:', error.message)
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: 'Failed to fetch resumes.'
         })
     }
 }
+
+
+// 3. Delete Resume
 export const deleteResume = async (req, res) => {
     try {
         const { userId, isAuthenticated } = getAuth(req)
@@ -181,7 +226,7 @@ export const deleteResume = async (req, res) => {
             [resumeId, dbUserId]
         )
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: 'Resume deleted successfully!'
         })
@@ -189,7 +234,7 @@ export const deleteResume = async (req, res) => {
     } catch (error) {
         console.error('Delete Resume Error:', error.message)
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: 'Resume deletion failed.'
         })

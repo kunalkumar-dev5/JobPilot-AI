@@ -11,6 +11,7 @@ import {
     getAuth
 } from "@clerk/express";
 import resumeRoutes from './src/routes/resumeRoutes.js'
+import companyRoutes from "./src/routes/companyRoutes.js";
 
 dotenv.config();
 
@@ -25,6 +26,7 @@ app.use(helmet());
 app.use(morgan("dev"));
 app.use(express.json());
 app.use('/api/resume', resumeRoutes)
+app.use("/api/companies", companyRoutes);
 
 // Home Route
 app.get("/", (req, res) => {
