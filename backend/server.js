@@ -12,6 +12,7 @@ import {
 } from "@clerk/express";
 import resumeRoutes from './src/routes/resumeRoutes.js'
 import companyRoutes from "./src/routes/companyRoutes.js";
+import jobRoutes from "./src/routes/jobRoutes.js";
 
 dotenv.config();
 
@@ -27,6 +28,7 @@ app.use(morgan("dev"));
 app.use(express.json());
 app.use('/api/resume', resumeRoutes)
 app.use("/api/companies", companyRoutes);
+app.use("/api/jobs", jobRoutes);
 
 // Home Route
 app.get("/", (req, res) => {

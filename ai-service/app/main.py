@@ -1,4 +1,4 @@
-
+from app.services.job_fetcher import fetch_and_parse_trakstar_job
 from fastapi import FastAPI, UploadFile, File, HTTPException  # type: ignore
 from pathlib import Path
 import shutil
@@ -123,3 +123,24 @@ async def parse_resume(file: UploadFile = File(...)):
 
         if file_path.exists():
             file_path.unlink()
+
+
+
+
+@app.get("/api/jobs/fetch")
+def fetch_job(url: str):
+
+    try:
+        job_data = fetch_and_parse_trakstar_job(url)
+
+        return {
+            "success": True,
+            "message": "Job fetched and parsed successfully!",
+            "job": job_data
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Job fetching failed: {str(error)}"
+        )
