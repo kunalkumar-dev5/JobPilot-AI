@@ -70,9 +70,9 @@ const PORT = process.env.PORT || 5000;
 app.get("/api/auth/me", async (req, res) => {
     try {
         // 1. Verify authenticated user
-        const { userId, isAuthenticated } = getAuth(req);
+        const { userId } = getAuth(req);
 
-        if (!isAuthenticated) {
+        if (!userId) {
             return res.status(401).json({
                 success: false,
                 message: "Please login first."

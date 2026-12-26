@@ -5,6 +5,52 @@ import fs from 'fs/promises'
 import { parseResumeWithAI } from '../services/aiService.js'
 
 
+// Helper: Save extracted resume skills
+const saveResumeSkills = async (resumeId, skills) => {
+    if (!Array.isArray(skills)) {
+        return 0
+    }
+
+    let savedCount = 0
+
+    for (const skill of skills) {
+
+        const skillName =
+            typeof skill === 'string'
+                ? skill.trim()
+                : skill?.skill_name?.trim() || skill?.name?.trim()
+
+        if (!skillName) {
+            continue
+        }
+
+        const category =
+            typeof skill === 'object'
+                ? skill.skill_category || skill.category || null
+                : null
+
+        const result = await pool.query(
+            `INSERT INTO resume_skills (
+                resume_id,
+                skill_name,
+                skill_category
+            )
+            VALUES ($1, $2, $3)
+            ON CONFLICT (resume_id, skill_name)
+            DO NOTHING
+            RETURNING id`,
+            [resumeId, skillName, category]
+        )
+
+        if (result.rows.length > 0) {
+            savedCount++
+        }
+    }
+
+    return savedCount
+}
+
+
 // 1. Upload Resume and Parse with AI
 export const uploadResume = async (req, res) => {
     let filePath = req.file?.path
@@ -77,10 +123,29 @@ export const uploadResume = async (req, res) => {
                 ]
             )
 
+            // Save extracted skills separately
+            let savedSkills = 0
+            let skillsSaveError = null
+
+            try {
+                savedSkills = await saveResumeSkills(
+                    resumeId,
+                    parsedResume.skills
+                )
+            } catch (skillError) {
+                console.error(
+                    'Resume Skills Save Error:',
+                    skillError.message
+                )
+                skillsSaveError = skillError.message
+            }
+
             return res.status(201).json({
                 success: true,
                 message: 'Resume uploaded and parsed successfully!',
-                resume: updateResult.rows[0]
+                resume: updateResult.rows[0],
+                skills_saved: savedSkills,
+                skills_save_error: skillsSaveError
             })
 
         } catch (aiError) {
